@@ -15,11 +15,16 @@ const pages = ['Dashboard', 'Budgeting', 'Transactions']
 const pageFromUrl = () => pages.find(page => '#' + page.toLowerCase() === location.hash) ?? pages[0]
 
 const recoveryKey = 'pesaquest-password-recovery'
-const resetRequested = () => new URLSearchParams(location.search).has('reset-password')
+function isResetCallback() {
+  return new URLSearchParams(location.search).has('reset-password') ||
+    new URLSearchParams(location.hash.slice(1)).get('type') === 'recovery'
+}
 
 export default function App() {
   const [auth, setAuth] = useState(null)
   const [recovery, setRecovery] = useState(false)
+  const [resetCallback, setResetCallback] = useState(() => Boolean(client && isResetCallback()))
+  const [resetComplete, setResetComplete] = useState(false)
   const [guest, setGuest] = useState(false)
   const [demo, setDemo] = useState(false)
 
@@ -27,11 +32,11 @@ export default function App() {
     if (!client) return
     const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
       const userId = session?.user.id
-      if (event === 'PASSWORD_RECOVERY' && userId) {
+      if (event === 'PASSWORD_RECOVERY' && userId && resetCallback) {
         sessionStorage.setItem(recoveryKey, userId)
         setRecovery(true)
       } else if (event === 'INITIAL_SESSION') {
-        setRecovery(Boolean(userId && sessionStorage.getItem(recoveryKey) === userId))
+        setRecovery(Boolean(resetCallback && userId && sessionStorage.getItem(recoveryKey) === userId))
       } else if (event === 'SIGNED_OUT') {
         sessionStorage.removeItem(recoveryKey)
         setRecovery(false)
@@ -40,17 +45,22 @@ export default function App() {
       setAuth({ session })
     })
     return () => subscription.unsubscribe()
-  }, [])
+  }, [resetCallback])
 
   if (client && !auth) return <main className="login-page"><p role="status">Loading PesaQuest…</p></main>
   const user = auth?.session?.user
-  const expired = Boolean(client && resetRequested() && !recovery)
-  const finishRecovery = () => {
+  const expired = resetCallback && !recovery
+  const finishRecovery = (completed = false) => {
     sessionStorage.removeItem(recoveryKey)
     const url = new URL(location.href)
-    url.searchParams.delete('reset-password')
+    for (const key of ['reset-password', 'error', 'error_code', 'error_description']) {
+      url.searchParams.delete(key)
+    }
+    if (expired) url.hash = ''
     history.replaceState(null, '', url)
+    setResetCallback(false)
     setRecovery(false)
+    setResetComplete(completed)
   }
 
   if (recovery || expired || !(demo || (user && (!user.is_anonymous || guest)))) {
@@ -60,7 +70,8 @@ export default function App() {
       onGuest={user?.is_anonymous && !expired ? () => setGuest(true) : undefined} />
   }
 
-  return <Workspace key={user?.id ?? 'demo'} user={user} onExit={async () => {
+  return <Workspace key={user?.id ?? 'demo'} user={user} resetComplete={resetComplete} onExit={async () => {
+    setResetComplete(false)
     if (user && !user.is_anonymous) {
       const { error } = await client.auth.signOut({ scope: 'local' })
       if (error) throw error
@@ -72,7 +83,7 @@ export default function App() {
   }} />
 }
 
-function Workspace({ user, onExit }) {
+function Workspace({ user, onExit, resetComplete }) {
   const [page, setPage] = useState(pageFromUrl)
   const [month, setMonth] = useState(() => cloudEnabled ? today().slice(0, 7) : '2026-11')
   const [data, setData] = useState(null)
@@ -116,6 +127,7 @@ function Workspace({ user, onExit }) {
             onChange={event => { if (/^\d{4}-\d{2}$/.test(event.target.value)) setMonth(event.target.value) }} /></label></div>
         <button className="primary" disabled={!data} onClick={() => setDialog({ type: 'transaction' })}><span aria-hidden="true">＋</span> Add transaction</button></header>
       <main>
+        {resetComplete && <p className="positive" role="status">Your password was updated successfully.</p>}
         {error && <div className="card load-state" role="alert"><h2>Couldn’t load PesaQuest</h2><p>{error}</p>
           <button type="button" className="outline" onClick={() => { setError(''); retry(attempt + 1) }}>Try again</button></div>}
         {!error && !data && <p className="load-state" role="status">Loading PesaQuest…</p>}

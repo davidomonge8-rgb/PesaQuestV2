@@ -18,7 +18,7 @@ export default function Login({ recovery, expired, onRecoveryDone, onDemo, onGue
   const [visible, setVisible] = useState(false)
   const [remember, setRemember] = useState(true)
   const [pending, setPending] = useState(false)
-  const [error, setError] = useState(expired ? 'Request a new password reset link.' : '')
+  const [error, setError] = useState(expired ? 'This reset link is invalid or has expired. Request a new link below.' : '')
   const [notice, setNotice] = useState('')
   const showPassword = mode !== 'forgot'
 
@@ -32,7 +32,12 @@ export default function Login({ recovery, expired, onRecoveryDone, onDemo, onGue
   async function submit(event) {
     event.preventDefault()
     if (pending || !client) return
-    const password = new FormData(event.currentTarget).get('password')
+    const fields = new FormData(event.currentTarget)
+    const password = fields.get('password')
+    if (mode === 'recovery' && password !== fields.get('confirm-password')) {
+      setError('The passwords do not match.')
+      return
+    }
     const address = email.trim()
     setPending(true)
     setError('')
@@ -53,7 +58,7 @@ export default function Login({ recovery, expired, onRecoveryDone, onDemo, onGue
       } else {
         const { error: failure } = await client.auth.updateUser({ password })
         if (failure) throw failure
-        onRecoveryDone()
+        onRecoveryDone(true)
       }
     } catch (failure) {
       setError(failure.message)
@@ -85,6 +90,10 @@ export default function Login({ recovery, expired, onRecoveryDone, onDemo, onGue
             </button>
           </div>
         </div>}
+        {mode === 'recovery' && <label htmlFor="confirm-password">Confirm new password
+          <input id="confirm-password" name="confirm-password" type={visible ? 'text' : 'password'}
+            autoComplete="new-password" required />
+        </label>}
         {mode === 'login' && <label className="login-remember">
           <input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} />
           Keep me signed in on this browser
