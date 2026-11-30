@@ -1,0 +1,52 @@
+.login-page {
+  display: flex;
+  min-height: 100dvh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 27px;
+  padding: 36px 16px;
+}
+.login-brand { font-size: 30px; letter-spacing: -1px; }
+.login-brand > span { width: 44px; height: 44px; }
+.login-card { width: min(100%, 490px); padding: clamp(22px, 5vw, 36px); }
+.login-card h1 { font-size: 24px; text-align: center; }
+.login-description { margin-top: 7px; color: var(--muted); text-align: center; }
+.login-card form { display: grid; gap: 18px; margin-top: 28px; }
+.login-card form label { font-size: 13px; font-weight: 600; }
+.login-card input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  margin-top: 6px;
+  padding: 10px 13px;
+  color: inherit;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.login-password-input { position: relative; }
+.login-password-input input { padding-inline-end: 46px !important; }
+.password-toggle {
+  position: absolute;
+  inset: 0 4px 0 auto;
+  width: 42px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+}
+.login-card .login-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+}
+.login-remember input { width: 17px; height: 17px; margin: 0; accent-color: var(--ink); }
+.login-submit { min-height: 44px; font-size: 15px; font-weight: 650; }
+.login-footer { display: grid; justify-items: center; gap: 12px; text-align: center; margin-top: 26px; padding-top: 28px; border-top: 1px solid var(--border); color: var(--muted); }
+.login-footer p button { margin-inline-start: 4px; }
+.login-card button:disabled { cursor: default; }
