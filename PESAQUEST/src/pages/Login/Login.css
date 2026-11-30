@@ -26,7 +26,7 @@
   border-radius: 9px;
 }
 .login-password-input { position: relative; }
-.login-password-input input { padding-inline-end: 46px !important; }
+.login-card .login-password-input input:not([type="checkbox"]) { padding-inline-end: 46px; }
 .password-toggle {
   position: absolute;
   inset: 0 4px 0 auto;
@@ -50,3 +50,15 @@
 .login-footer { display: grid; justify-items: center; gap: 12px; text-align: center; margin-top: 26px; padding-top: 28px; border-top: 1px solid var(--border); color: var(--muted); }
 .login-footer p button { margin-inline-start: 4px; }
 .login-card button:disabled { cursor: default; }
+
+@media (max-width: 760px) {
+  .login-page { gap: 18px; padding-block: 24px; }
+  .login-card input:not([type="checkbox"]) { font-size: 16px; }
+  .login-password .split, .login-footer p { overflow-wrap: anywhere; }
+  .login-footer .text-button { min-height: 44px; }
+  .login-remember { min-height: 44px; }
+  .login-remember input { flex: none; }
+}
+@media (max-height: 640px) {
+  .login-page { justify-content: flex-start; }
+}
