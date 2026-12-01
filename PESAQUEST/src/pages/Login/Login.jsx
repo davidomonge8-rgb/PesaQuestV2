@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { authRedirect, client, signIn } from '../../auth'
 import Icon from '../../components/Icon'
+import InstallButton from './InstallButton'
 import './Login.css'
 
 const copy = {
@@ -111,6 +112,7 @@ export default function Login({ recovery, expired, onRecoveryDone, onDemo, onGue
           <button type="button" className="text-button" disabled={pending} onClick={onGuest}>Continue to existing guest workspace</button>
           <p>Guest data belongs to this browser session. Signing in or confirming a new account can replace that session.</p>
         </>}
+        {mode === 'login' && <InstallButton />}
       </div>}
     </section>
   </main>

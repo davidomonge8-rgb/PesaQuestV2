@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 
 const { VITE_SUPABASE_URL: url, VITE_SUPABASE_PUBLISHABLE_KEY: key } = import.meta.env
 export const cloudEnabled = Boolean(url && key)
+export const cloudProject = url
 const storageKey = cloudEnabled ? 'sb-' + new URL(url).hostname.split('.')[0] + '-auth-token' : null
 let signInPreference
 
@@ -27,6 +28,16 @@ const storage = {
 }
 
 export const client = cloudEnabled ? createClient(url, key, { auth: { storage, storageKey } }) : null
+
+export function storedWorkspaceUser() {
+  try {
+    const user = JSON.parse(storage.getItem(storageKey))?.user
+    if (user?.id) return { id: user.id, email: user.email, is_anonymous: user.is_anonymous }
+  } catch {
+    return null
+  }
+  return null
+}
 
 export async function signIn(email, password, keepSignedIn) {
   signInPreference = keepSignedIn

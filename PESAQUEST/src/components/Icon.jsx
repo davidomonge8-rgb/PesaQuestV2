@@ -11,6 +11,8 @@ const icons = {
   eye: 'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
   eyeOff: 'M3 3l18 18 M10 6.2A11 11 0 0 1 12 6c6.5 0 10 6 10 6a18 18 0 0 1-2.5 3.1 M6.2 7.1A17 17 0 0 0 2 12s3.5 6 10 6a11 11 0 0 0 4-.7',
   search: 'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0z m-1 5 5 5',
+  share: 'M12 15V3 M8 7l4-4 4 4 M7 10H5v11h14V10h-2',
+  addSquare: 'M4 4h16v16H4z M8 12h8 M12 8v8',
 }
 
 export default function Icon({ name, size = 16 }) {

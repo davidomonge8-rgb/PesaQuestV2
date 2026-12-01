@@ -49,6 +49,67 @@
 .login-submit { min-height: 44px; font-size: 15px; font-weight: 650; }
 .login-footer { display: grid; justify-items: center; gap: 12px; text-align: center; margin-top: 26px; padding-top: 28px; border-top: 1px solid var(--border); color: var(--muted); }
 .login-footer p button { margin-inline-start: 4px; }
+.login-install { width: 100%; }
+.login-install-button {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 14px;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font-weight: 650;
+}
+.login-install-button:hover:not(:disabled) { border-color: var(--ink); }
+.login-install p { margin-top: 8px; font-size: 13px; }
+.login-install-guide { margin: auto; color: var(--ink); text-align: start; }
+.login-install-guide h2 { font-size: 20px; }
+.install-steps { margin-block: 14px 18px; padding-inline-start: 23px; }
+.install-steps li + li { margin-top: 14px; }
+.install-steps li::marker { color: var(--ink); font-weight: 700; }
+.install-steps p { margin-top: 5px; color: var(--muted); }
+.install-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #f0f5f3;
+  font-size: 13px;
+}
+.install-highlight {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 2px solid #0d6651;
+  border-radius: 8px;
+  background: #fff;
+  font-weight: 700;
+}
+.install-highlight svg { flex: none; }
+.install-address {
+  flex: 1;
+  padding: 5px;
+  border-radius: 6px;
+  background: #fff;
+  text-align: center;
+}
+.install-share-sheet { flex-direction: column; align-items: stretch; gap: 5px; }
+.install-sheet-handle {
+  align-self: center;
+  width: 30px;
+  height: 3px;
+  border-radius: 3px;
+  background: #84938d;
+}
+.install-confirmation { justify-content: space-between; }
+.install-confirmation div { display: flex; align-items: center; gap: 8px; }
+.install-confirmation img { border-radius: 8px; }
+.login-install-guide button { width: 100%; min-height: 44px; }
 .login-card button:disabled { cursor: default; }
 
 @media (max-width: 760px) {

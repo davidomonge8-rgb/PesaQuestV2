@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { client } from './auth'
+import { client, storedWorkspaceUser } from './auth'
 import Login from './pages/Login/Login'
 import { getMonthlyBudget } from './budget'
 import EditDialog from './components/EditDialog'
 import Icon from './components/Icon'
-import { cloudEnabled, loadData, saveRow } from './data'
-import { monthName, today } from './formatters'
+import { cloudEnabled, loadDemo, loadDevice, resolveConflict, saveRow, syncData } from './data'
+import { money, monthName, today } from './formatters'
 import Dashboard from './pages/Dashboard/Dashboard'
 import Budgeting from './pages/Budgeting/Budgeting'
 import Transactions from './pages/Transactions/Transactions'
@@ -42,13 +42,13 @@ export default function App() {
         setRecovery(false)
         setGuest(false)
       }
-      setAuth({ session })
+      setAuth({ user: session?.user ?? (event === 'INITIAL_SESSION' && !resetCallback ? storedWorkspaceUser() : null) })
     })
     return () => subscription.unsubscribe()
   }, [resetCallback])
 
   if (client && !auth) return <main className="login-page"><p role="status">Loading PesaQuest…</p></main>
-  const user = auth?.session?.user
+  const user = auth?.user
   const expired = resetCallback && !recovery
   const finishRecovery = (completed = false) => {
     sessionStorage.removeItem(recoveryKey)
@@ -86,9 +86,14 @@ export default function App() {
 function Workspace({ user, onExit, resetComplete }) {
   const [page, setPage] = useState(pageFromUrl)
   const [month, setMonth] = useState(() => cloudEnabled ? today().slice(0, 7) : '2026-11')
-  const [data, setData] = useState(null)
+  const [workspace, setWorkspace] = useState({ data: null, queue: [], revision: -1 })
+  const { data, queue } = workspace
   const [error, setError] = useState('')
   const [attempt, retry] = useState(0)
+  const [online, setOnline] = useState(() => navigator.onLine)
+  const [syncing, setSyncing] = useState(false)
+  const [conflict, setConflict] = useState(null)
+  const [resolving, setResolving] = useState(false)
   const [dialog, setDialog] = useState(null)
   const [exitError, setExitError] = useState('')
 
@@ -98,12 +103,82 @@ function Workspace({ user, onExit, resetComplete }) {
     return () => window.removeEventListener('hashchange', change)
   }, [])
 
+  const userId = user?.id
+
+  useEffect(() => {
+    if (!userId) return
+    function connectionChanged() {
+      setOnline(navigator.onLine)
+      if (navigator.onLine) retry(value => value + 1)
+    }
+    function resumed() {
+      if (document.visibilityState === 'visible') connectionChanged()
+    }
+    window.addEventListener('online', connectionChanged)
+    window.addEventListener('offline', connectionChanged)
+    document.addEventListener('visibilitychange', resumed)
+    return () => {
+      window.removeEventListener('online', connectionChanged)
+      window.removeEventListener('offline', connectionChanged)
+      document.removeEventListener('visibilitychange', resumed)
+    }
+  }, [userId])
+
   useEffect(() => {
     let active = true
-    loadData().then(result => { if (active) setData(result) })
-      .catch(failure => { if (active) setError(failure.message) })
+    async function refresh() {
+      setError('')
+      try {
+        if (!userId) {
+          setWorkspace({ data: loadDemo(), queue: [] })
+          return
+        }
+        const cached = await loadDevice(userId)
+        if (!active) return
+        applyWorkspace(cached)
+        if (!online) {
+          setSyncing(false)
+          if (!cached.data) setError('Open PesaQuest online once to save this workspace on your device.')
+          return
+        }
+        setSyncing(true)
+        const result = await syncData(userId)
+        if (!active) return
+        applyWorkspace(result)
+        setConflict(result.conflict ?? null)
+        if (!result.conflict && result.queue.length) retry(value => value + 1)
+      } catch (failure) {
+        if (active) {
+          setError(failure.message || 'Couldn’t reach Supabase.')
+          if (userId) {
+            const latest = await loadDevice(userId).catch(() => null)
+            if (active && latest) applyWorkspace(latest)
+          }
+        }
+      } finally {
+        if (active) setSyncing(false)
+      }
+    }
+    refresh()
     return () => { active = false }
-  }, [attempt])
+  }, [userId, online, attempt])
+
+  function applyWorkspace(next) {
+    setWorkspace(current => next.revision < current.revision ? current : next)
+  }
+
+  async function chooseConflict(keepDevice) {
+    setResolving(true)
+    try {
+      applyWorkspace(await resolveConflict(userId, conflict, keepDevice))
+      setConflict(null)
+      retry(value => value + 1)
+    } catch (failure) {
+      setError(failure.message)
+    } finally {
+      setResolving(false)
+    }
+  }
 
   const { rows, totals, categories, plan, balances } = getMonthlyBudget(data, month)
 
@@ -128,8 +203,29 @@ function Workspace({ user, onExit, resetComplete }) {
         <button className="primary" disabled={!data} onClick={() => setDialog({ type: 'transaction' })}><span aria-hidden="true">＋</span> Add transaction</button></header>
       <main>
         {resetComplete && <p className="positive" role="status">Your password was updated successfully.</p>}
-        {error && <div className="card load-state" role="alert"><h2>Couldn’t load PesaQuest</h2><p>{error}</p>
-          <button type="button" className="outline" onClick={() => { setError(''); retry(attempt + 1) }}>Try again</button></div>}
+        {error && !data && <div className="card load-state" role="alert"><h2>Couldn’t load PesaQuest</h2><p>{error}</p>
+          <button type="button" className="outline" onClick={() => retry(value => value + 1)}>Try again</button></div>}
+        {userId && data && <div className="card sync-status">
+          <p role="status">{!online ? 'Offline · ' : ''}{queue.length
+            ? `Saved on this device · ${queue.length} pending ${queue.length === 1 ? 'change' : 'changes'}`
+            : syncing ? 'Checking for updates…' : online && !error ? 'Synced' : 'Showing saved data'}</p>
+          {error && <p role="alert">{error}</p>}
+          {conflict && <div>
+            <p role="alert">This {conflict.change.table === 'transactions' ? 'transaction' : 'budget item'} changed on the server. Choose which version to keep.</p>
+            {conflict.change.table === 'transactions' && <ul className="sync-versions">
+              <li><strong>On this device</strong> · {conflict.change.row.merchant} · {money(conflict.change.row.amount)} · {conflict.change.row.entry_date}</li>
+              <li><strong>On the server</strong> · {conflict.remote
+                ? `${conflict.remote.merchant} · ${money(conflict.remote.amount)} · ${conflict.remote.entry_date}`
+                : 'Transaction removed'}</li>
+            </ul>}
+            <div className="sync-actions">
+              <button type="button" className="outline" disabled={resolving || syncing} onClick={() => chooseConflict(false)}>Use server version</button>
+              <button type="button" className="primary" disabled={resolving || syncing} onClick={() => chooseConflict(true)}>Keep my changes</button>
+            </div>
+          </div>}
+          {!conflict && online && (queue.length > 0 || error) && <button type="button" className="outline"
+            disabled={syncing} onClick={() => retry(value => value + 1)}>{syncing ? 'Syncing…' : 'Sync now'}</button>}
+        </div>}
         {!error && !data && <p className="load-state" role="status">Loading PesaQuest…</p>}
         {data && page === 'Dashboard' && <Dashboard {...{ data, rows, month, totals, plan, balances }} />}
         {data && page === 'Budgeting' && <Budgeting {...{ categories, totals, plan }} open={setDialog} />}
@@ -139,10 +235,11 @@ function Workspace({ user, onExit, resetComplete }) {
     </div>
     {dialog && <EditDialog view={dialog} month={month} data={data} close={() => setDialog(null)}
       save={async (table, row, id) => {
-        const updated = await saveRow(data, table, row, id)
-        setData(updated)
+        const updated = await saveRow(data, table, row, id, userId, dialog.transaction)
+        applyWorkspace(updated)
+        if (userId && navigator.onLine) retry(value => value + 1)
         if (table === 'transactions') setMonth(row.entry_date.slice(0, 7))
-        return id ? updated[table].find(item => item.id === id) : updated[table].at(-1)
+        return updated.saved
       }} />}
   </div>
 }

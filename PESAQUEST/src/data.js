@@ -1,4 +1,5 @@
-import { client } from './auth'
+import { client, cloudProject } from './auth'
+import { deviceWorkspace } from './deviceData'
 export { cloudEnabled } from './auth'
 const demoKey = 'pesaquest-demo-v1'
 
@@ -56,11 +57,11 @@ function check({ data, error }) {
   return data
 }
 
-async function fetchTransactions() {
+async function fetchTransactions(userId) {
   const transactions = []
   const pageSize = 500
   for (let offset = 0; ; offset += pageSize) {
-    const page = check(await client.from('transactions').select('*').order('id')
+    const page = check(await client.from('transactions').select('*').eq('user_id', userId).order('id')
       .range(offset, offset + pageSize - 1))
     transactions.push(...page)
     if (page.length < pageSize) return transactions
@@ -74,60 +75,149 @@ const monthlyKeys = {
 
 const missingPlanTable = error => ['PGRST205', '42P01'].includes(error?.code)
 
-async function fetchBudgetPlans() {
-  const result = await client.from('budget_plans').select('*')
+async function fetchBudgetPlans(userId) {
+  const result = await client.from('budget_plans').select('*').eq('user_id', userId)
   return missingPlanTable(result.error) ? [] : check(result)
 }
 
-export async function loadData() {
-  if (!client) return JSON.parse(localStorage.getItem(demoKey)) ?? demo
+async function fetchData(userId) {
   check(await client.rpc('initialize_pesaquest'))
   const [accounts, categories, transactions, budget_limits, budget_plans] = await Promise.all([
-    client.from('accounts').select('*').order('name').then(check),
-    client.from('categories').select('*').order('created_at').order('name').then(check),
-    fetchTransactions(),
-    client.from('budget_limits').select('*').then(check),
-    fetchBudgetPlans(),
+    client.from('accounts').select('*').eq('user_id', userId).order('name').then(check),
+    client.from('categories').select('*').eq('user_id', userId).order('created_at').order('name').then(check),
+    fetchTransactions(userId),
+    client.from('budget_limits').select('*').eq('user_id', userId).then(check),
+    fetchBudgetPlans(userId),
   ])
   return { accounts, categories, transactions, budget_limits, budget_plans }
 }
 
-export async function saveRow(data, table, row, transactionId) {
-  const existingRows = data[table] ?? []
-  const conflictKeys = monthlyKeys[table]
-  let saved
-  if (client) {
-    const { session } = check(await client.auth.getSession())
-    if (!session) throw new Error('Your session has expired. Refresh the page to reconnect.')
-    const ownedRow = { ...row, user_id: session.user.id }
-    const query = transactionId
-      ? client.from(table).update(row).eq('id', transactionId).eq('user_id', session.user.id)
-      : conflictKeys
-      ? client.from(table).upsert(ownedRow, { onConflict: conflictKeys.join(',') })
-      : client.from(table).insert(ownedRow)
-    const result = await query.select().single()
-    if (table === 'budget_plans' && missingPlanTable(result.error)) {
-      throw new Error('Apply the monthly budget plans SQL migration in Supabase to save a custom split.')
-    }
-    saved = check(result)
-  } else {
-    if (table === 'categories' && data.categories.some(item => item.name === row.name)) {
-      throw new Error('A category with this name already exists.')
-    }
-    const existing = conflictKeys && existingRows.find(item =>
-      conflictKeys.every(key => item[key] === row[key]))
-    if (transactionId) {
-      const transaction = existingRows.find(item => item.id === transactionId)
-      if (!transaction) throw new Error('This transaction is no longer available.')
-      saved = { ...transaction, ...row }
-    } else {
-      saved = { ...row, id: existing?.id ?? crypto.randomUUID() }
-    }
+export function loadDemo() {
+  return JSON.parse(localStorage.getItem(demoKey)) ?? demo
+}
+
+function editRow(data, table, row, transactionId, userId) {
+  const rows = data[table] ?? []
+  const keys = monthlyKeys[table]
+  const previous = transactionId
+    ? rows.find(item => item.id === transactionId)
+    : keys && rows.find(item => keys.every(key => item[key] === (key === 'user_id' ? userId : row[key])))
+
+  if (transactionId && !previous) throw new Error('This transaction is no longer available.')
+  if (table === 'categories' && rows.some(item => item.name === row.name)) {
+    throw new Error('A category with this name already exists.')
   }
-  const rows = transactionId
-    ? existingRows.map(item => item.id === transactionId ? saved : item)
-    : [...existingRows.filter(item => item.id !== saved.id), saved]
-  const next = { ...data, [table]: rows }
-  if (!client) localStorage.setItem(demoKey, JSON.stringify(next))
-  return next
+
+  const saved = { ...previous, ...row, id: previous?.id ?? crypto.randomUUID() }
+  if (userId) saved.user_id = userId
+  const next = previous
+    ? rows.map(item => item.id === previous.id ? saved : item)
+    : [...rows, saved]
+  return { data: { ...data, [table]: next }, saved, previous }
+}
+
+const workspaceKey = userId => cloudProject + ':' + userId
+export const loadDevice = userId => deviceWorkspace(workspaceKey(userId))
+
+export async function saveRow(data, table, row, transactionId, userId, original) {
+  if (!userId) {
+    const edit = editRow(data, table, row, transactionId)
+    localStorage.setItem(demoKey, JSON.stringify(edit.data))
+    return { ...edit, queue: [] }
+  }
+
+  let saved
+  const workspace = await deviceWorkspace(workspaceKey(userId), current => {
+    const edit = editRow(current.data, table, row, transactionId, userId)
+    saved = edit.saved
+    const previous = original ?? edit.previous
+    const fields = Object.keys(row)
+    const change = {
+      id: crypto.randomUUID(), table, row: saved, fields,
+      before: previous ? Object.fromEntries(fields.map(field => [field, previous[field]])) : null,
+    }
+    return { data: edit.data, queue: [...current.queue, change] }
+  })
+  return { ...workspace, saved }
+}
+
+function filterBy(query, fields) {
+  for (const [key, value] of Object.entries(fields)) {
+    query = value === null ? query.is(key, null) : query.eq(key, value)
+  }
+  return query
+}
+
+function rowKey({ table, row }) {
+  const keys = monthlyKeys[table] ?? ['user_id', 'id']
+  return Object.fromEntries(keys.map(key => [key, row[key]]))
+}
+
+function sameRow(left, right) {
+  return left.table === right.table && JSON.stringify(rowKey(left)) === JSON.stringify(rowKey(right))
+}
+
+async function pushChange(change) {
+  const { table, row, fields, before } = change
+  const key = rowKey(change)
+  const values = Object.fromEntries(fields.map(field => [field, row[field]]))
+  const relation = client.from(table)
+  const result = before
+    ? await filterBy(relation.update(values), { ...key, ...before }).select().maybeSingle()
+    : await relation.upsert(row, { onConflict: monthlyKeys[table]?.join(',') ?? 'id', ignoreDuplicates: true })
+      .select().maybeSingle()
+
+  if (table === 'budget_plans' && missingPlanTable(result.error)) {
+    throw new Error('Apply the monthly budget plans SQL migration in Supabase to sync the spending plan.')
+  }
+  if (check(result)) return null
+
+  const remote = check(await filterBy(relation.select('*'), key).maybeSingle())
+  if (remote && fields.every(field => remote[field] === row[field])) return null
+  return { change, remote }
+}
+
+export async function resolveConflict(userId, { change, remote }, keepDevice) {
+  const key = workspaceKey(userId)
+  return withSyncLock(key, () => deviceWorkspace(key, current => {
+    if (current.queue[0]?.id !== change.id ||
+        JSON.stringify(current.queue[0].before) !== JSON.stringify(change.before)) return current
+    if (keepDevice) {
+      const before = remote ? Object.fromEntries(change.fields.map(field => [field, remote[field]])) : null
+      return { ...current, queue: [{ ...change, before }, ...current.queue.slice(1)] }
+    }
+    const rows = current.data[change.table].filter(row => !sameRow(change, { table: change.table, row }))
+    if (remote) rows.push(remote)
+    return {
+      data: { ...current.data, [change.table]: rows },
+      queue: current.queue.filter(item => !sameRow(change, item)),
+    }
+  }))
+}
+
+const activeSyncs = new Map()
+const withSyncLock = (key, run) => navigator.locks
+  ? navigator.locks.request('pesaquest-sync:' + key, run) : run()
+
+export function syncData(userId) {
+  if (activeSyncs.has(userId)) return activeSyncs.get(userId)
+  const key = workspaceKey(userId)
+  const run = async () => {
+    const { session } = check(await client.auth.getSession())
+    if (session?.user.id !== userId) throw new Error('Sign in again to sync your saved changes.')
+    let workspace = await deviceWorkspace(key)
+    while (workspace.queue.length) {
+      const change = workspace.queue[0]
+      const conflict = await pushChange(change)
+      if (conflict) return { ...workspace, conflict }
+      workspace = await deviceWorkspace(key, current => ({
+        ...current, queue: current.queue.filter(item => item.id !== change.id),
+      }))
+    }
+    const data = await fetchData(userId)
+    return deviceWorkspace(key, current => current.queue.length ? current : { ...current, data })
+  }
+  const sync = withSyncLock(key, run).finally(() => activeSyncs.delete(userId))
+  activeSyncs.set(userId, sync)
+  return sync
 }
